@@ -1,0 +1,19 @@
+# Build files
+build/
+cmake-cache/
+*.o
+*.so
+
+# Diagnostic files
+results/diagnostics/
+*.log
+*.pcap
+*.pcapng
+
+# Python files
+.venv/
+__pycache__/
+*.pyc
+
+# Downloaded papers
+*.pdf
