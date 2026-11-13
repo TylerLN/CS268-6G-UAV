@@ -11,9 +11,119 @@
 #include <iostream>
 #include <fstream>
 #include <string>
+// testing overhead - disconnectioned/routing failur
+#include <cmath>
+#include <iomanip>
+#include <memory>
+#include <queue>
+#include <vector>
 #include "performance_metrics.h"
 
 using namespace ns3;
+
+// testing overhead - disconnectioned/routing failur
+// This observes a 3D distance graph, not the DSR route cache or Wi-Fi success.
+// An edge means distance <= the channel's configured 250 m cutoff.
+// A geometric path can still fail due to routing, interference, or queue drops.
+class ConnectivityDiagnostics
+{
+public:
+    ConnectivityDiagnostics(NodeContainer nodes,
+                            Ptr<PacketSink> receiver,
+                            double rangeMeters,
+                            double stopSeconds,
+                            double intervalSeconds)
+        : m_nodes(nodes),
+          m_receiver(receiver),
+          m_range(rangeMeters),
+          m_stop(Seconds(stopSeconds)),
+          m_interval(Seconds(intervalSeconds)),
+          m_csv("dsr-connectivity.csv")
+    {
+        NS_ABORT_MSG_IF(!m_csv.is_open(), "Could not open dsr-connectivity.csv");
+        m_csv << "time_s,source_index,destination_index,direct_distance_m,"
+                 "geometric_path_exists,minimum_hops,receiver_total_payload_bytes\n";
+        m_csv << std::setprecision(12);
+    }
+
+    void Sample()
+    {
+        // Only sample while the application generates traffic: [1, T - 1).
+        if (Simulator::Now() >= m_stop)
+        {
+            return;
+        }
+        const uint32_t count = m_nodes.GetN();
+        std::vector<Vector> positions;
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            positions.push_back(m_nodes.Get(i)->GetObject<MobilityModel>()->GetPosition());
+        }
+        // Breadth-first search finds the shortest geometric hop count.
+        std::vector<int> hops(count, -1);
+        std::queue<uint32_t> pending;
+        hops[0] = 0;
+        pending.push(0);
+        while (!pending.empty())
+        {
+            const uint32_t current = pending.front();
+            pending.pop();
+            for (uint32_t next = 0; next < count; ++next)
+            {
+                if (hops[next] < 0 && Distance(positions[current], positions[next]) <= m_range)
+                {
+                    hops[next] = hops[current] + 1;
+                    pending.push(next);
+                }
+            }
+        }
+        const bool reachable = hops[count - 1] >= 0;
+        ++m_samples;
+        if (reachable)
+        {
+            ++m_connectedSamples;
+        }
+        m_csv << Simulator::Now().GetSeconds() << ",0," << count - 1 << ','
+              << Distance(positions.front(), positions.back()) << ','
+              << (reachable ? 1 : 0) << ',' << hops[count - 1] << ','
+              << m_receiver->GetTotalRx() << '\n';
+        if (Simulator::Now() + m_interval < m_stop)
+        {
+            Simulator::Schedule(m_interval, &ConnectivityDiagnostics::Sample, this);
+        }
+    }
+
+    void Report()
+    {
+        m_csv.close();
+        std::cout << "Connectivity diagnostics saved to: dsr-connectivity.csv\n"
+                  << "Samples with a geometric path: " << m_connectedSamples
+                  << " / " << m_samples;
+        if (m_samples > 0)
+        {
+            std::cout << " (" << 100.0 * m_connectedSamples / m_samples << "%)";
+        }
+        std::cout << "\nSample fraction is not a packet-delivery ceiling or an exact time fraction.\n";
+    }
+
+private:
+    static double Distance(const Vector& a, const Vector& b)
+    {
+        const double dx = a.x - b.x;
+        const double dy = a.y - b.y;
+        const double dz = a.z - b.z;
+        return std::sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    NodeContainer m_nodes;
+    Ptr<PacketSink> m_receiver;
+    double m_range;
+    Time m_stop;
+    Time m_interval;
+    std::ofstream m_csv;
+    uint64_t m_samples = 0;
+    uint64_t m_connectedSamples = 0;
+};
 
 int main(int argc, char* argv[])
 {
@@ -25,6 +135,11 @@ int main(int argc, char* argv[])
     // test stationary parameters
     bool stationary = false;
 
+    // testing overhead - disconnectioned/routing failur
+    bool connectivityDiagnostics = false;
+    double connectivityInterval = 1.0;
+    const double transmissionRange = 250.0;
+
     CommandLine cmd(__FILE__);
     cmd.AddValue("nUavs", "Number of UAV nodes", nUavs);
     cmd.AddValue("simulationTime",
@@ -33,6 +148,9 @@ int main(int argc, char* argv[])
     cmd.AddValue("runNumber", "Random run number", runNumber);
     // test stationary parameters
     cmd.AddValue("stationary", "Use fixed positions for validation", stationary);
+    // testing overhead - disconnectioned/routing failur
+    cmd.AddValue("connectivityDiagnostics", "Record sampled geometric connectivity", connectivityDiagnostics);
+    cmd.AddValue("connectivityInterval", "Connectivity sampling interval in seconds", connectivityInterval);
     cmd.Parse(argc, argv);
 
     RngSeedManager::SetSeed(12345);
@@ -41,6 +159,10 @@ int main(int argc, char* argv[])
     NS_ABORT_MSG_IF(nUavs < 2, "At least two UAV nodes are required.");
     NS_ABORT_MSG_IF(simulationTime <= 2.0,
                     "Simulation duration must exceed two seconds.");
+    // testing overhead - disconnectioned/routing failur
+    NS_ABORT_MSG_IF(connectivityDiagnostics &&
+                        (!std::isfinite(connectivityInterval) || connectivityInterval < 0.001),
+                    "Connectivity interval must be finite and at least 0.001 seconds.");
 
     // Create nodes
     NodeContainer uavNodes;
@@ -100,7 +222,8 @@ int main(int argc, char* argv[])
         "ns3::ConstantSpeedPropagationDelayModel");
     channel.AddPropagationLoss(
         "ns3::RangePropagationLossModel",
-        "MaxRange", DoubleValue(250.0));
+        // testing overhead - disconnectioned/routing failur
+        "MaxRange", DoubleValue(transmissionRange));
 
     YansWifiPhyHelper phy;
     phy.SetChannel(channel.Create());
@@ -175,6 +298,23 @@ int main(int argc, char* argv[])
     PerformanceMetrics metrics("DSR");
     metrics.Connect(senderApps.Get(0), receiverApps.Get(0));
     metrics.ConnectDsrOverhead(uavNodes); 
+
+    // testing overhead - disconnectioned/routing failur
+    // No random values are drawn by this optional observer.
+    // Its lifetime covers all scheduled samples and the simulation cleanup.
+    std::unique_ptr<ConnectivityDiagnostics> connectivity;
+    if (connectivityDiagnostics)
+    {
+        connectivity = std::make_unique<ConnectivityDiagnostics>(
+            uavNodes,
+            DynamicCast<PacketSink>(receiverApps.Get(0)),
+            transmissionRange,
+            simulationTime - 1.0,
+            connectivityInterval);
+        Simulator::Schedule(Seconds(1.0),
+                            &ConnectivityDiagnostics::Sample,
+                            connectivity.get());
+    }
      
     Simulator::Run();
 
@@ -186,6 +326,12 @@ int main(int argc, char* argv[])
               << receiver->GetTotalRx()
               << " bytes" << std::endl;
     metrics.Report(std::cout);
+
+    // testing overhead - disconnectioned/routing failur
+    if (connectivity)
+    {
+        connectivity->Report();
+    }
 
     //Call from performance_metrics to record metrics into csv file
     std::string resultsFile =

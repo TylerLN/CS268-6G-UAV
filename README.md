@@ -10,9 +10,38 @@ The simulation implements 3D Random Waypoint mobility and measures packet delive
 - scripts/: Experiment runner and result summarization.
 - results/: Simulation outputs.
 
-## Status
 
-Implementation and preliminary testing are complete. Full experiments and comparative analysis are in progress.
+## Requierments
+
+matplotlib is needed to for plotting. 
+
+For installation, run the following lines:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+## Patch
+
+Due to inital DSR route erorrs that resulted in postponed or dropped packets, a patch was implemented to change how DSR handles a retry timer after a route error. 
+
+Before, another erorr canceled the pendign retry and restarted the wait. Now, DSR lets it run until the deadline. 
+
+To apply this pathch, run the following commands:
+
+```bash
+cd ~/ns3-project/ns-3.47/ns-3.47
+patch -p1 --dry-run < ~/ns3-project/6g-uav/patches/dsr-retry-timer.patch
+patch -p1 < ~/ns3-project/6g-uav/patches/dsr-retry-timer.patch
+```
+
+Then run the experiment:
+
+```bash
+bash ~/ns3-project/6g-uav/scripts/run.sh
+```
 
 ## Reference
 

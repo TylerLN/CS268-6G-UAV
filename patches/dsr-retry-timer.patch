@@ -1,0 +1,34 @@
+--- a/src/dsr/model/dsr-routing.cc
++++ b/src/dsr/model/dsr-routing.cc
+@@ -3063,13 +3063,24 @@
+         else
+         {
+             NS_LOG_INFO("There is existing route request, find the existing route request entry");
+-            /*
+-             * Cancel the route request timer first before scheduling the route request
+-             * in this case, we do not want to remove the route request entry, so the isRemove value
+-             * is false
+-             */
+-            CancelRreqTimer(originalDst, false);
+-            ScheduleRreqRetry(dstP, address, nonProp, m_requestId, protocol);
++            // testing overhead - disconnectioned/routing failur
++            // Experimental fix: repeated errors must not postpone an active retry.
++            auto propTimer = m_addressReqTimer.find(originalDst);
++            auto nonPropTimer = m_nonPropReqTimer.find(originalDst);
++
++            bool retryRunning =
++                (propTimer != m_addressReqTimer.end() && propTimer->second.IsRunning()) ||
++                (nonPropTimer != m_nonPropReqTimer.end() && nonPropTimer->second.IsRunning());
++
++            if (retryRunning)
++            {
++                NS_LOG_INFO("Preserving active route-request retry timer");
++            }
++            else
++            {
++                CancelRreqTimer(originalDst, false);
++                ScheduleRreqRetry(dstP, address, nonProp, m_requestId, protocol);
++            }
+         }
+     }
+ }

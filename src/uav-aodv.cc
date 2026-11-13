@@ -41,10 +41,11 @@ int main(int argc, char* argv[])
     NodeContainer uavNodes;
     uavNodes.Create(nUavs);
 
-    // Random starting positions and destination waypoints
+    // Start random position
     Ptr<RandomBoxPositionAllocator> positions =
         CreateObject<RandomBoxPositionAllocator>();
 
+    // 3D Network Dimensions Parameter [2000x2000x200 m^3]
     positions->SetAttribute(
         "X",
         StringValue("ns3::UniformRandomVariable[Min=0.0|Max=2000.0]"));
@@ -57,6 +58,7 @@ int main(int argc, char* argv[])
         "Z",
         StringValue("ns3::UniformRandomVariable[Min=100.0|Max=200.0]"));
 
+    // UAV Fly Speed Parameter [20 - 30 m/s]
     MobilityHelper mobility;
     mobility.SetPositionAllocator(positions);
 
@@ -71,7 +73,7 @@ int main(int argc, char* argv[])
 
     mobility.Install(uavNodes);
 
-    // Idealized wireless channel with a 250-meter cutoff
+    // UAV Transmission Radius maxed at 250m
     YansWifiChannelHelper channel;
     channel.SetPropagationDelay(
         "ns3::ConstantSpeedPropagationDelayModel");

@@ -6,9 +6,9 @@ PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 NS3_DIR="$HOME/ns3-project/ns-3.47/ns-3.47"
 
 DURATION=3000
-RUNS=1
+RUNS=3
 UAV_COUNTS=(20 30 40 50 60 70 80 90 100)
-PROTOCOLS=(aodv dsr olsr)
+PROTOCOLS=(dsr)
 
 # Keep each batch in a separate results directory.
 mkdir -p "$PROJECT_DIR/results/raw"
