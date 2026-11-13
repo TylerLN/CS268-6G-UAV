@@ -1,0 +1,2 @@
+protocol,uavs,duration_s,seed,run,packets_sent,packets_received,pdr_pct,mean_delay_s,control_tx_packets,control_ip_bytes,packets_socket_accepted,measurement_version
+AODV,60,3000,12345,1,365967,91448,24.988,0.0772167,227619,10757894,365967,fixed_udp_v2

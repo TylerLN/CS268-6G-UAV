@@ -1,0 +1,2 @@
+protocol,uavs,duration_s,seed,run,packets_sent,packets_received,pdr_pct,mean_delay_s,control_tx_packets,control_ip_bytes,packets_socket_accepted,measurement_version
+OLSR,90,3000,12345,1,365967,27404,7.48811,0.00825801,230643,37028592,140468,fixed_udp_v2

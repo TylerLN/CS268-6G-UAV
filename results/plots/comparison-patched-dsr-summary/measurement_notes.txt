@@ -1,0 +1,8 @@
+Source summary: /home/tylerlngu/ns3-project/6g-uav/results/summary/comparison-patched-dsr-summary.csv
+Duration: 3000 s; seed: 12345; runs per point: 3
+PDR and routing overhead are run means from summarize.py.
+Delay is an unweighted mean of run delays for runs with delivery only.
+N/A delay is missing, not zero; missing values create gaps in delay curves.
+Routing overhead counts standalone routing control transmissions at IP level.
+It excludes MAC overhead and DSR source-route headers in data packets.
+No confidence intervals are inferred from the summary means.
