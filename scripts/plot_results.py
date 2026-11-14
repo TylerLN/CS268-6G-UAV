@@ -76,7 +76,7 @@ def main():
         for protocol, group in groups.items():
             if group:
                 ax.plot([int(r["uavs"]) for r in group], [number(r[field]) for r in group],
-                        label=protocol, color=COLORS[protocol], marker=MARKERS[protocol], linewidth=1.8)
+                        label="DSR (patched)" if protocol == "DSR" else protocol, color=COLORS[protocol], marker=MARKERS[protocol], linewidth=1.8)
         ax.set(xlabel="Number of UAVs", ylabel=label, title=label)
         ax.set_xticks(counts)
         ax.set_ylim(bottom=0)
@@ -119,7 +119,8 @@ def main():
                 cell.set_text_props(color="white", weight="bold")
             elif index % 2 == 0:
                 cell.set_facecolor("#F3F5F7")
-        ax.set_title(f"{protocol} results\n{subtitle}", pad=18)
+        display_name = "DSR (patched)" if protocol == "DSR" else protocol
+        ax.set_title(f"{display_name} results\n{subtitle}", pad=18)
         fig.text(0.5, 0.03, "Delay averages include runs with delivery only. Overhead counts routing control bytes including IP headers.", ha="center", fontsize=9)
         fig.savefig(destination / f"{protocol.lower()}_table.png", dpi=300, bbox_inches="tight")
         plt.close(fig)
