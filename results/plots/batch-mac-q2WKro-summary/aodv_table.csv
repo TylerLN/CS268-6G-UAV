@@ -1,0 +1,10 @@
+protocol,uavs,duration_s,seed,runs,runs_with_delivery,measurement_version,delay_measurement,runs_with_mac_delivery,runs_with_delay,mean_control_ip_bytes,mean_delay_s_successful_runs,mean_pdr_pct
+AODV,20,3000.0,12345,3,3,fixed_udp_mac_v1,source_mactx_to_destination_macrx,3,3,3060825.3333333335,0.009778684957793334,9.326523976196667
+AODV,30,3000.0,12345,3,3,fixed_udp_mac_v1,source_mactx_to_destination_macrx,3,3,4667982.666666667,0.015066070810833334,12.96929322408
+AODV,40,3000.0,12345,3,3,fixed_udp_mac_v1,source_mactx_to_destination_macrx,3,3,6569829.333333333,0.03662540865366667,16.314221409766667
+AODV,50,3000.0,12345,3,3,fixed_udp_mac_v1,source_mactx_to_destination_macrx,3,3,8687672.666666666,0.04007457101036667,17.604228432233334
+AODV,60,3000.0,12345,3,3,fixed_udp_mac_v1,source_mactx_to_destination_macrx,3,3,10793657.333333334,0.055983481094000004,23.6965810214
+AODV,70,3000.0,12345,3,3,fixed_udp_mac_v1,source_mactx_to_destination_macrx,3,3,14116735.333333334,0.04955401971493333,27.903882044
+AODV,80,3000.0,12345,3,3,fixed_udp_mac_v1,source_mactx_to_destination_macrx,3,3,15973985.333333334,0.057898994452433336,24.639288970466666
+AODV,90,3000.0,12345,3,3,fixed_udp_mac_v1,source_mactx_to_destination_macrx,3,3,19375896.666666668,0.03986110363406667,30.834838478133335
+AODV,100,3000.0,12345,3,3,fixed_udp_mac_v1,source_mactx_to_destination_macrx,3,3,22945991.333333332,0.06021395216433333,30.266116890333333

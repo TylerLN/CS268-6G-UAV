@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
-"""Plot one summarize.py CSV and export a table for each protocol.
-
+"""
 Usage: python3 scripts/plot_results.py results/summary/BATCH-summary.csv
-Requires matplotlib. 
 """
 
 import argparse
@@ -20,10 +18,13 @@ COLORS = {"AODV": "#0072B2", "DSR": "#D55E00", "OLSR": "#009E73"}
 MARKERS = {"AODV": "o", "DSR": "s", "OLSR": "^"}
 METRICS = (
     ("mean_control_ip_bytes", "Routing overhead (bytes)", "routing_overhead"),
-    ("mean_delay_s_successful_runs", "Average end-to-end delay (s)", "end_to_end_delay"),
+    ("mean_delay_s_successful_runs", "Average End-to-End delay (s)", "end_to_end_delay"),
     ("mean_pdr_pct", "Packet delivery ratio (%)", "packet_delivery_ratio"),
 )
-FIELDS = ("protocol", "uavs", "duration_s", "seed", "runs", "runs_with_delivery") + tuple(m[0] for m in METRICS)
+FIELDS = (
+    "protocol", "uavs", "duration_s", "seed", "runs", "runs_with_delivery",
+    "measurement_version", "delay_measurement", "runs_with_mac_delivery", "runs_with_delay",
+) + tuple(m[0] for m in METRICS)
 
 
 def number(value):
@@ -44,6 +45,10 @@ def main():
         rows = list(reader)
     if not rows:
         parser.error("The summary CSV has no results.")
+
+    if any(r["measurement_version"] != "fixed_udp_mac_v1" or
+           r["delay_measurement"] != "source_mactx_to_destination_macrx" for r in rows):
+        parser.error("Use a fixed_udp_mac_v1 summary with source MacTx -> destination MacRx timing.")
     # Avoid combining experiments with different durations or seeds in one line.
     if len({(float(r["duration_s"]), int(r["seed"])) for r in rows}) != 1:
         parser.error("Use a summary with one simulation duration and one seed.")
@@ -101,13 +106,13 @@ def main():
         cells = []
         for row in group:
             delay = number(row["mean_delay_s_successful_runs"])
-            cells.append([row["uavs"], row["runs"], row["runs_with_delivery"],
+            cells.append([row["uavs"], row["runs"], row["runs_with_mac_delivery"],
                           f"{number(row['mean_pdr_pct']):.2f}",
                           "N/A" if math.isnan(delay) else f"{delay:.6f}",
                           f"{number(row['mean_control_ip_bytes']):,.2f}"])
         fig, ax = plt.subplots(figsize=(12, max(3.6, 1.8 + len(cells) * 0.4)))
         ax.axis("off")
-        table = ax.table(cellText=cells, colLabels=["UAVs", "Runs", "Runs with\ndelivery", "PDR (%)", "Average delay (s)", "Routing overhead\n(bytes)"],
+        table = ax.table(cellText=cells, colLabels=["UAVs", "Runs", "Runs with\nMAC delivery", "PDR (%)", "MAC-to-MAC\ndelay (s)", "Routing overhead\n(bytes)"],
                          cellLoc="center", loc="center")
         table.auto_set_font_size(False)
         table.set_fontsize(10)
@@ -121,14 +126,21 @@ def main():
                 cell.set_facecolor("#F3F5F7")
         display_name = "DSR (patched)" if protocol == "DSR" else protocol
         ax.set_title(f"{display_name} results\n{subtitle}", pad=18)
-        fig.text(0.5, 0.03, "Delay averages include runs with delivery only. Overhead counts routing control bytes including IP headers.", ha="center", fontsize=9)
+        fig.text(0.5, 0.015,
+                 "Delay: first source MacTx to first destination MacRx; means across runs with MAC delivery.\n"
+                 "Overhead: standalone routing control bytes including IP headers.",
+                 ha="center", fontsize=9)
         fig.savefig(destination / f"{protocol.lower()}_table.png", dpi=300, bbox_inches="tight")
         plt.close(fig)
 
     (destination / "measurement_notes.txt").write_text(
         f"Source summary: {args.summary.resolve()}\n{subtitle}\n"
+        "Measurement version: fixed_udp_mac_v1.\n"
+        "Delay: first source MacTx (before MAC enqueue) to first destination MacRx (before upward IP delivery).\n"
         "PDR and routing overhead are run means from summarize.py.\n"
-        "Delay is an unweighted mean of run delays for runs with delivery only.\n"
+        "Delay is an unweighted mean of run MAC delays for runs with MAC delivery only.\n"
+        "The MAC delay population is unique MAC receptions; PDR uses application receptions.\n"
+        "DSR (patched) labels refer to the local retry-timer patch used for this experiment batch.\n"
         "N/A delay is missing, not zero; missing values create gaps in delay curves.\n"
         "Routing overhead counts standalone routing control transmissions at IP level.\n"
         "It excludes MAC overhead and DSR source-route headers in data packets.\n"

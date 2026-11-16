@@ -17,7 +17,7 @@ using namespace ns3;
 
 int main(int argc, char* argv[])
 {
-    // Simulation parameters
+    // Default similuation values for testing
     uint32_t nUavs = 3;
     double simulationTime = 20.0;
     uint32_t runNumber = 1;
@@ -41,7 +41,7 @@ int main(int argc, char* argv[])
     NodeContainer uavNodes;
     uavNodes.Create(nUavs);
 
-    // Start random position
+    // Start at random position
     Ptr<RandomBoxPositionAllocator> positions =
         CreateObject<RandomBoxPositionAllocator>();
 
@@ -92,6 +92,7 @@ int main(int argc, char* argv[])
         "DataMode", StringValue("HtMcs0"),
         "ControlMode", StringValue("OfdmRate6Mbps"));
 
+    // 20 Mhz channel, addign 5GHz frequency band (not mentioned in paper)
     phy.Set("ChannelSettings",
             StringValue("{0, 20, BAND_5GHZ, 0}"));
     phy.Set("TxPowerStart", DoubleValue(30.0));
@@ -118,7 +119,8 @@ int main(int argc, char* argv[])
 
     uint16_t port = 9000;
 
-    // UDP receiver on the last UAV
+    // create UDP receiver on the last UAV (Paper didn't specify pair
+    // so this implmentation does one continuous chain from first UAV to last)
     PacketSinkHelper sink(
         "ns3::UdpSocketFactory",
         InetSocketAddress(Ipv4Address::GetAny(), port));
@@ -129,12 +131,13 @@ int main(int argc, char* argv[])
     receiverApps.Start(Seconds(0.0));
     receiverApps.Stop(Seconds(simulationTime));
 
-    // Fixed offered load: generate a packet every 8.192 ms regardless
+    // Fixed interval: generate a packet every 8.192 ms regardless
     // of whether the current routing protocol has a usable route.
     UdpClientHelper sender(
         InetSocketAddress(interfaces.GetAddress(nUavs - 1), port));
     sender.SetAttribute("MaxPackets", UintegerValue(0));
     sender.SetAttribute("PacketSize", UintegerValue(1024));
+    // Interval between generating packets (bytes * 8 bits per byte / 1mbps)
     sender.SetAttribute("Interval", TimeValue(Seconds(1024.0 * 8.0 / 1000000.0)));
 
     ApplicationContainer senderApps =
@@ -148,6 +151,7 @@ int main(int argc, char* argv[])
 
     PerformanceMetrics metrics("AODV");
     metrics.Connect(senderApps.Get(0), receiverApps.Get(0));
+    metrics.ConnectMacDelay(devices.Get(0), devices.Get(nUavs - 1));
     metrics.ConnectAodvOverhead(uavNodes); 
      
     Simulator::Run();

@@ -1,0 +1,2 @@
+protocol,uavs,duration_s,seed,run,packets_sent,packets_received,pdr_pct,mean_delay_s,control_tx_packets,control_ip_bytes,packets_socket_accepted,measurement_version,delay_measurement,application_mean_delay_s,mac_to_mac_mean_delay_s,mac_tx_unique_packets,mac_rx_unique_packets,mac_repeated_tx_events,mac_duplicate_rx_events,mac_tracking_errors
+OLSR,60,3000,12345,2,365967,27237,7.44247432146,0.00427513693259,130311,14171960,76012,fixed_udp_mac_v1,source_mactx_to_destination_macrx,0.00444900771462,0.00427513693259,71530,27237,0,0,0

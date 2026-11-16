@@ -10,50 +10,10 @@
 
 #include <iostream>
 #include <fstream>
-#include <iomanip>
 #include <string>
 #include "performance_metrics.h"
 
 using namespace ns3;
-
-// test stationary parameters
-// Optional observation only: record PHY drops without changing radio settings.
-static void
-RecordWifiRxDrop(std::ostream* output,
-                 uint32_t nodeId,
-                 Ptr<const Packet> packet,
-                 WifiPhyRxfailureReason reason)
-{
-    WifiMacHeader header;
-    packet->PeekHeader(header);
-
-    *output << std::setprecision(17)
-            << Simulator::Now().GetSeconds() << ','
-            << nodeId << ',' << packet->GetUid() << ','
-            << packet->GetSize() << ',';
-
-    if (header.IsData() || header.IsMgt())
-    {
-        *output << (header.IsData() ? "data" : "management") << ','
-                << header.GetAddr2() << ',' << header.GetAddr1();
-    }
-    else
-    {
-        // Control frames do not all have a transmitter-address field.
-        *output << "control,," << header.GetAddr1();
-    }
-
-    *output << ',';
-    if (reason == UNKNOWN)
-    {
-        *output << "UNKNOWN";
-    }
-    else
-    {
-        *output << reason;
-    }
-    *output << '\n';
-}
 
 int main(int argc, char* argv[])
 {
@@ -62,20 +22,12 @@ int main(int argc, char* argv[])
     double simulationTime = 20.0;
     uint32_t runNumber = 1;
 
-    // test stationary parameters
-    bool stationary = false;
-    bool wifiDiagnostics = false;
-
     CommandLine cmd(__FILE__);
     cmd.AddValue("nUavs", "Number of UAV nodes", nUavs);
     cmd.AddValue("simulationTime",
                  "Simulation duration in seconds",
                  simulationTime);
     cmd.AddValue("runNumber", "Random run number", runNumber);
-    // test stationary parameters
-    cmd.AddValue("stationary", "Use fixed positions for validation", stationary);
-    cmd.AddValue("wifiDiagnostics", "Save Wi-Fi captures and PHY drop reasons",
-                 wifiDiagnostics);
     cmd.Parse(argc, argv);
 
     RngSeedManager::SetSeed(12345);
@@ -107,33 +59,16 @@ int main(int argc, char* argv[])
 
     MobilityHelper mobility;
 
-    // test stationary parameters
-    if (stationary)
-    {
-        Ptr<ListPositionAllocator> fixedPositions =
-            CreateObject<ListPositionAllocator>();
-
-        for (uint32_t i = 0; i < nUavs; ++i)
-        {
-            fixedPositions->Add(Vector(200.0 * i, 0.0, 150.0));
-        }
-
-        mobility.SetPositionAllocator(fixedPositions);
-        mobility.SetMobilityModel("ns3::ConstantPositionMobilityModel");
-    }
-    else
-    {
-        // Default paper scenario: mobile UAVs.
-        mobility.SetPositionAllocator(positions);
-        mobility.SetMobilityModel(
-            "ns3::RandomWaypointMobilityModel",
-            "Speed",
-            StringValue("ns3::UniformRandomVariable[Min=20.0|Max=30.0]"),
-            "Pause",
-            StringValue("ns3::ConstantRandomVariable[Constant=0.0]"),
-            "PositionAllocator",
-            PointerValue(positions));
-    }
+    // 3D Random Waypoint mobility with zero pause time.
+    mobility.SetPositionAllocator(positions);
+    mobility.SetMobilityModel(
+        "ns3::RandomWaypointMobilityModel",
+        "Speed",
+        StringValue("ns3::UniformRandomVariable[Min=20.0|Max=30.0]"),
+        "Pause",
+        StringValue("ns3::ConstantRandomVariable[Constant=0.0]"),
+        "PositionAllocator",
+        PointerValue(positions));
 
     mobility.Install(uavNodes);
 
@@ -167,33 +102,6 @@ int main(int argc, char* argv[])
     NetDeviceContainer devices =
         wifi.Install(phy, mac, uavNodes);
 
-    // test stationary parameters
-    // Keep observations separate from the performance metric counters.
-    std::ofstream phyDropLog;
-    if (wifiDiagnostics)
-    {
-        phyDropLog.open("olsr-phy-drops.csv");
-        NS_ABORT_MSG_IF(!phyDropLog.is_open(),
-                        "Could not open olsr-phy-drops.csv");
-        phyDropLog << "time_s,receiver_node,packet_uid,size_bytes,"
-                      "frame_type,transmitter_mac,receiver_mac,reason\n";
-
-        phy.SetPcapDataLinkType(WifiPhyHelper::DLT_IEEE802_11_RADIO);
-        phy.EnablePcapAll("olsr-wifi");
-
-        for (uint32_t i = 0; i < devices.GetN(); ++i)
-        {
-            auto device = DynamicCast<WifiNetDevice>(devices.Get(i));
-            NS_ABORT_MSG_IF(!device, "Expected a Wi-Fi device.");
-            bool connected = device->GetPhy()->TraceConnectWithoutContext(
-                "PhyRxDrop",
-                MakeBoundCallback(&RecordWifiRxDrop,
-                                  static_cast<std::ostream*>(&phyDropLog),
-                                  device->GetNode()->GetId()));
-            NS_ABORT_MSG_IF(!connected, "Could not connect Wi-Fi PHY drop trace.");
-        }
-    }
-
     // Install OLSR and the Internet stack
     OlsrHelper olsr;
 
@@ -220,7 +128,7 @@ int main(int argc, char* argv[])
     receiverApps.Start(Seconds(0.0));
     receiverApps.Stop(Seconds(simulationTime));
 
-    // Fixed offered load: generate a packet every 8.192 ms regardless
+    // Fixed interval: generate a packet every 8.192 ms regardless
     // of whether the current routing protocol has a usable route.
     UdpClientHelper sender(
         InetSocketAddress(interfaces.GetAddress(nUavs - 1), port));
@@ -234,17 +142,13 @@ int main(int argc, char* argv[])
     senderApps.Start(Seconds(1.0));
     senderApps.Stop(Seconds(simulationTime - 1.0));
 
-    std::cout << "Mobility mode: "
-              << (stationary ? "stationary test" : "3D Random Waypoint")
-              << '\n';
-
-    // Run the simulation
     Simulator::Stop(Seconds(simulationTime));
 
     PerformanceMetrics metrics("OLSR");
     metrics.Connect(senderApps.Get(0), receiverApps.Get(0));
-    metrics.ConnectOlsrOverhead(uavNodes); 
-     
+    metrics.ConnectMacDelay(devices.Get(0), devices.Get(nUavs - 1));
+    metrics.ConnectOlsrOverhead(uavNodes);
+
     Simulator::Run();
 
     // Print received UDP payload bytes
@@ -256,12 +160,11 @@ int main(int argc, char* argv[])
               << " bytes" << std::endl;
     metrics.Report(std::cout);
 
-    //Call from performance_metrics to record metrics into csv file
+    // Save performance metrics to CSV
     std::string resultsFile =
         "olsr-" + std::to_string(nUavs) + "uavs-" +
         std::to_string(static_cast<uint64_t>(simulationTime * 1000)) +
-        "ms-run" + std::to_string(runNumber) +
-        (stationary ? "-stationary.csv" : ".csv");
+        "ms-run" + std::to_string(runNumber) + ".csv";
 
     std::ofstream csv(resultsFile);
     NS_ABORT_MSG_IF(!csv.is_open(),
@@ -273,11 +176,5 @@ int main(int argc, char* argv[])
     std::cout << "Results saved to: " << resultsFile << '\n';
 
     Simulator::Destroy();
-    if (wifiDiagnostics)
-    {
-        phyDropLog.close();
-        std::cout << "Wi-Fi diagnostics saved: olsr-phy-drops.csv and "
-                     "olsr-wifi-*.pcap\n";
-    }
     return 0;
 }

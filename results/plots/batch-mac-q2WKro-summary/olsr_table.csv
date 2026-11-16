@@ -1,0 +1,10 @@
+protocol,uavs,duration_s,seed,runs,runs_with_delivery,measurement_version,delay_measurement,runs_with_mac_delivery,runs_with_delay,mean_control_ip_bytes,mean_delay_s_successful_runs,mean_pdr_pct
+OLSR,20,3000.0,12345,3,3,fixed_udp_mac_v1,source_mactx_to_destination_macrx,3,3,2205880,0.0043363014392566665,5.5365647722333335
+OLSR,30,3000.0,12345,3,3,fixed_udp_mac_v1,source_mactx_to_destination_macrx,3,3,4084505.3333333335,0.0032331793776766665,7.615167487783333
+OLSR,40,3000.0,12345,3,3,fixed_udp_mac_v1,source_mactx_to_destination_macrx,3,3,6721837.333333333,0.0034710428525433334,6.875027894136667
+OLSR,50,3000.0,12345,3,3,fixed_udp_mac_v1,source_mactx_to_destination_macrx,3,3,10138757.333333334,0.004329020680866666,5.73794905005
+OLSR,60,3000.0,12345,3,3,fixed_udp_mac_v1,source_mactx_to_destination_macrx,3,3,14493037.333333334,0.008022290848219999,8.026771084096666
+OLSR,70,3000.0,12345,3,3,fixed_udp_mac_v1,source_mactx_to_destination_macrx,3,3,20403028,0.008725791782356667,7.711077774763333
+OLSR,80,3000.0,12345,3,3,fixed_udp_mac_v1,source_mactx_to_destination_macrx,3,3,27893573.333333332,0.007561031285646667,7.59613116301
+OLSR,90,3000.0,12345,3,3,fixed_udp_mac_v1,source_mactx_to_destination_macrx,3,3,37560305.333333336,0.009878170016713332,8.4328186239
+OLSR,100,3000.0,12345,3,3,fixed_udp_mac_v1,source_mactx_to_destination_macrx,3,3,50556814.666666664,0.011104130590083333,10.10728654041

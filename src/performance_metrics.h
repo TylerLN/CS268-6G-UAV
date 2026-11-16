@@ -6,10 +6,36 @@
 #include "ns3/dsr-module.h"
 #include "ns3/internet-module.h"
 #include "ns3/network-module.h"
+#include "ns3/wifi-module.h"
 
 #include <cstdint>
 #include <ostream>
 #include <string>
+#include <iomanip>
+#include <unordered_map>
+
+// MAC-delay tracking metadata only. Packet tags do not add on-air payload bytes.
+class UavMacDelayTrackingTag : public ns3::Tag
+{
+public:
+    static ns3::TypeId GetTypeId()
+    {
+        static ns3::TypeId tid = ns3::TypeId("ns3::UavMacDelayTrackingTag")
+                                    .SetParent<ns3::Tag>()
+                                    .AddConstructor<UavMacDelayTrackingTag>();
+        return tid;
+    }
+    ns3::TypeId GetInstanceTypeId() const override { return GetTypeId(); }
+    uint32_t GetSerializedSize() const override { return 8; }
+    void Serialize(ns3::TagBuffer buffer) const override { buffer.WriteU64(m_id); }
+    void Deserialize(ns3::TagBuffer buffer) override { m_id = buffer.ReadU64(); }
+    void Print(std::ostream& output) const override { output << "data-id=" << m_id; }
+    void SetId(uint64_t id) { m_id = id; }
+    uint64_t GetId() const { return m_id; }
+
+private:
+    uint64_t m_id = 0;
+};
 
 class PerformanceMetrics
 {
@@ -38,6 +64,29 @@ public:
 
         NS_ABORT_MSG_IF(!txConnected || !rxConnected,
                         "Could not connect application metric traces.");
+    }
+
+    // MAC-to-MAC endpoint definition:
+    // first source WifiMac::MacTx (immediately before Enqueue), to the first
+    // destination WifiMac::MacRx (before upward delivery to IPv4).
+    // This is a network-wide interval, not a per-link PHY airtime metric.
+    void ConnectMacDelay(ns3::Ptr<ns3::NetDevice> sourceDevice,
+                         ns3::Ptr<ns3::NetDevice> destinationDevice)
+    {
+        NS_ABORT_MSG_IF(m_macDelayEnabled, "MAC delay traces already connected.");
+        NS_ABORT_MSG_IF(!m_source, "Call Connect() before ConnectMacDelay().");
+        auto source = ns3::DynamicCast<ns3::WifiNetDevice>(sourceDevice);
+        auto destination = ns3::DynamicCast<ns3::WifiNetDevice>(destinationDevice);
+        NS_ABORT_MSG_IF(!source || !destination || source == destination,
+                        "MAC delay requires different source and destination Wi-Fi devices.");
+        NS_ABORT_MSG_IF(!source->GetMac() || !destination->GetMac(),
+                        "Wi-Fi MAC is not installed.");
+        bool txConnected = source->GetMac()->TraceConnectWithoutContext(
+            "MacTx", ns3::MakeCallback(&PerformanceMetrics::RecordSourceMacTx, this));
+        bool rxConnected = destination->GetMac()->TraceConnectWithoutContext(
+            "MacRx", ns3::MakeCallback(&PerformanceMetrics::RecordDestinationMacRx, this));
+        NS_ABORT_MSG_IF(!txConnected || !rxConnected, "Could not connect MAC delay traces.");
+        m_macDelayEnabled = true;
     }
 
     void ConnectAodvOverhead(const ns3::NodeContainer& nodes)
@@ -84,6 +133,7 @@ public:
 
     void Report(std::ostream& output) const
     {
+        ValidateMacTracking();
         output << "Packets generated (PDR denominator): " << m_sentPackets << '\n'
                << "Packets accepted by source socket: " << SocketAcceptedPackets() << '\n'
                << "Packets received: " << m_receivedPackets << '\n';
@@ -102,13 +152,33 @@ public:
 
         if (m_receivedPackets > 0)
         {
-            output << "Average end-to-end delay: "
+            output << "Average application end-to-end delay: "
                    << m_delaySumSeconds / static_cast<double>(m_receivedPackets)
                    << " seconds\n";
         }
         else
         {
-            output << "Average end-to-end delay: N/A (no packets received)\n";
+            output << "Average application end-to-end delay: N/A (no packets received)\n";
+        }
+
+        if (m_macDelayEnabled)
+        {
+            output << "MAC timing endpoints: first source MacTx -> first destination MacRx\n"
+                   << "Unique data packets reaching source MAC: " << m_macTimings.size() << '\n'
+                   << "Unique data packets received at destination MAC: " << m_macReceivedPackets << '\n'
+                   << "Repeated source MAC entries ignored: " << m_macRepeatedTx << '\n'
+                   << "Duplicate destination MAC arrivals ignored: " << m_macDuplicateRx << '\n';
+            if (m_macReceivedPackets > 0)
+            {
+                output << "Average MAC-to-MAC delay (primary delay metric): "
+                       << m_macDelaySumSeconds / static_cast<double>(m_macReceivedPackets)
+                       << " seconds\n";
+            }
+            else
+            {
+                output << "Average MAC-to-MAC delay: N/A (no tracked MAC deliveries)\n";
+            }
+            output << "MAC tracking errors: 0\n";
         }
 
         output << m_protocol << " control-packet transmissions: "
@@ -122,10 +192,15 @@ public:
                   double simulationTime,
                   uint32_t runNumber) const
     {
+        ValidateMacTracking();
+        output << std::setprecision(12);
         output << "protocol,uavs,duration_s,seed,run,"
                   "packets_sent,packets_received,pdr_pct,"
                   "mean_delay_s,control_tx_packets,control_ip_bytes,"
-                  "packets_socket_accepted,measurement_version\n";
+                  "packets_socket_accepted,measurement_version,delay_measurement,"
+                  "application_mean_delay_s,mac_to_mac_mean_delay_s,"
+                  "mac_tx_unique_packets,mac_rx_unique_packets,mac_repeated_tx_events,"
+                  "mac_duplicate_rx_events,mac_tracking_errors\n";
 
         output << m_protocol << ','
                << nUavs << ','
@@ -141,12 +216,53 @@ public:
                           static_cast<double>(m_sentPackets);
         }
         output << ',';
-        if (m_receivedPackets > 0)
+        // With MAC tracing connected, mean_delay_s is MAC-to-MAC delay.
+        // The old application metric is preserved in application_mean_delay_s.
+        if (m_macDelayEnabled && m_macReceivedPackets > 0)
+        {
+            output << m_macDelaySumSeconds / static_cast<double>(m_macReceivedPackets);
+        }
+        else if (!m_macDelayEnabled && m_receivedPackets > 0)
         {
             output << m_delaySumSeconds / static_cast<double>(m_receivedPackets);
         }
         output << ',' << m_controlPackets << ',' << m_controlBytes
-               << ',' << SocketAcceptedPackets() << ",fixed_udp_v2\n";
+               << ',' << SocketAcceptedPackets() << ','
+               << (m_macDelayEnabled ? "fixed_udp_mac_v1" : "fixed_udp_v2") << ','
+               << (m_macDelayEnabled ? "source_mactx_to_destination_macrx" : "application_to_application")
+               << ',';
+        if (m_receivedPackets > 0)
+        {
+            output << m_delaySumSeconds / static_cast<double>(m_receivedPackets);
+        }
+        output << ',';
+        if (m_macDelayEnabled && m_macReceivedPackets > 0)
+        {
+            output << m_macDelaySumSeconds / static_cast<double>(m_macReceivedPackets);
+        }
+        output << ',' << m_macTimings.size() << ',' << m_macReceivedPackets
+               << ',' << m_macRepeatedTx << ',' << m_macDuplicateRx
+               << ',' << TrackingErrorCount() << '\n';
+    }
+
+    // Optional validation artifact, written after Run(). Only first MAC arrivals
+    // are included; each tracked data packet contributes at most one delay.
+    void WriteMacPacketCsv(std::ostream& output) const
+    {
+        ValidateMacTracking();
+        NS_ABORT_MSG_IF(!m_macDelayEnabled, "MAC delay is not connected.");
+        output << "data_id,source_mac_entry_s,destination_mac_reception_s,mac_to_mac_delay_s\n"
+               << std::setprecision(17);
+        for (const auto& entry : m_macTimings)
+        {
+            const auto& timing = entry.second;
+            if (timing.received)
+            {
+                output << entry.first << ',' << timing.tx.GetSeconds() << ','
+                       << timing.rx.GetSeconds() << ','
+                       << (timing.rx - timing.tx).GetSeconds() << '\n';
+            }
+        }
     }
 
 private:
@@ -159,18 +275,100 @@ private:
     ns3::Ptr<ns3::UdpClient> m_source;
     uint32_t m_packetSize = 1024;
 
+    struct MacTiming
+    {
+        ns3::Time tx;
+        ns3::Time rx;
+        bool received = false;
+    };
+    bool m_macDelayEnabled = false;
+    std::unordered_map<uint64_t, MacTiming> m_macTimings;
+    uint64_t m_macReceivedPackets = 0;
+    uint64_t m_macRepeatedTx = 0;
+    uint64_t m_macDuplicateRx = 0;
+    uint64_t m_macRxWithoutStart = 0;
+    uint64_t m_applicationRxMissingTag = 0;
+    uint64_t m_applicationRxWithoutMac = 0;
+    double m_macDelaySumSeconds = 0.0;
+
+    uint64_t TrackingErrorCount() const
+    {
+        return m_macRxWithoutStart + m_applicationRxMissingTag + m_applicationRxWithoutMac;
+    }
+
+    void ValidateMacTracking() const
+    {
+        NS_ABORT_MSG_IF(m_macDelayEnabled && TrackingErrorCount() != 0,
+                        "Incomplete MAC tracking: rx-without-start=" << m_macRxWithoutStart
+                        << ", application-rx-missing-tag=" << m_applicationRxMissingTag
+                        << ", application-rx-without-MAC=" << m_applicationRxWithoutMac
+                        << ". Do not use this run's MAC delay results.");
+    }
+
+    void RecordSourceMacTx(ns3::Ptr<const ns3::Packet> packet)
+    {
+        UavMacDelayTrackingTag tag;
+        if (!packet->PeekPacketTag(tag))
+        {
+            return; // Routing control packets and other unmarked traffic.
+        }
+        MacTiming timing;
+        timing.tx = ns3::Simulator::Now();
+        auto inserted = m_macTimings.emplace(tag.GetId(), timing);
+        if (!inserted.second)
+        {
+            ++m_macRepeatedTx; // Preserve the first source MAC entry time.
+        }
+    }
+
+    void RecordDestinationMacRx(ns3::Ptr<const ns3::Packet> packet)
+    {
+        UavMacDelayTrackingTag tag;
+        if (!packet->PeekPacketTag(tag))
+        {
+            return;
+        }
+        auto found = m_macTimings.find(tag.GetId());
+        if (found == m_macTimings.end())
+        {
+            ++m_macRxWithoutStart;
+            return;
+        }
+        auto& timing = found->second;
+        if (timing.received)
+        {
+            ++m_macDuplicateRx;
+            return;
+        }
+        timing.rx = ns3::Simulator::Now();
+        double delay = (timing.rx - timing.tx).GetSeconds();
+        NS_ABORT_MSG_IF(delay < 0.0, "Negative MAC-to-MAC delay.");
+        timing.received = true;
+        ++m_macReceivedPackets;
+        m_macDelaySumSeconds += delay;
+    }
+
     uint64_t SocketAcceptedPackets() const
     {
         return m_source ? m_source->GetTotalTx() / m_packetSize : 0;
     }
 
-    void RecordSent(ns3::Ptr<const ns3::Packet>,
+    void RecordSent(ns3::Ptr<const ns3::Packet> packet,
                     const ns3::Address&,
                     const ns3::Address&)
     {
         // UdpClient fires TxWithAddresses for every generated attempt,
         // before Socket::Send, even if the socket subsequently rejects it.
         ++m_sentPackets;
+        if (m_macDelayEnabled)
+        {
+            UavMacDelayTrackingTag previous;
+            NS_ABORT_MSG_IF(packet->PeekPacketTag(previous),
+                            "Generated packet already has a MAC tracking ID.");
+            UavMacDelayTrackingTag tag;
+            tag.SetId(m_sentPackets);
+            packet->AddPacketTag(tag);
+        }
     }
 
     void RecordReceived(ns3::Ptr<const ns3::Packet> packet,
@@ -186,6 +384,25 @@ private:
         NS_ABORT_MSG_IF(delay < 0.0, "Negative packet delay.");
         ++m_receivedPackets;
         m_delaySumSeconds += delay;
+        if (m_macDelayEnabled)
+        {
+            UavMacDelayTrackingTag tag;
+            if (!packet->PeekPacketTag(tag))
+            {
+                ++m_applicationRxMissingTag;
+                return;
+            }
+            auto found = m_macTimings.find(tag.GetId());
+            if (found == m_macTimings.end() || !found->second.received)
+            {
+                ++m_applicationRxWithoutMac;
+                return;
+            }
+            NS_ABORT_MSG_IF(found->second.rx > ns3::Simulator::Now(),
+                            "MAC reception timestamp follows application reception.");
+            NS_ABORT_MSG_IF(found->second.tx < header.GetTs(),
+                            "MAC entry timestamp precedes application generation.");
+        }
     }
 
     // Count AODV control traffic at IPv4, excluding loopback and MAC retries.

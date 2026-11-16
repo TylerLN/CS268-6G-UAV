@@ -37,7 +37,9 @@ patch -p1 --dry-run < ~/ns3-project/6g-uav/patches/dsr-retry-timer.patch
 patch -p1 < ~/ns3-project/6g-uav/patches/dsr-retry-timer.patch
 ```
 
-Then run the experiment:
+## Running The experiment
+
+Use the created run.sh script to perform the UAV simulation tests.
 
 ```bash
 bash ~/ns3-project/6g-uav/scripts/run.sh

@@ -1,0 +1,12 @@
+Source summary: /home/tylerlngu/ns3-project/6g-uav/results/summary/batch-mac-q2WKro-summary.csv
+Duration: 3000 s; seed: 12345; runs per point: 3
+Measurement version: fixed_udp_mac_v1.
+Delay: first source MacTx (before MAC enqueue) to first destination MacRx (before upward IP delivery).
+PDR and routing overhead are run means from summarize.py.
+Delay is an unweighted mean of run MAC delays for runs with MAC delivery only.
+The MAC delay population is unique MAC receptions; PDR uses application receptions.
+DSR (patched) labels refer to the local retry-timer patch used for this experiment batch.
+N/A delay is missing, not zero; missing values create gaps in delay curves.
+Routing overhead counts standalone routing control transmissions at IP level.
+It excludes MAC overhead and DSR source-route headers in data packets.
+No confidence intervals are inferred from the summary means.
